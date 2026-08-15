@@ -1,0 +1,80 @@
+# 复制本文件为 config.toml 后生效。config.toml 含账号和密钥，不要提交。
+# 命令行参数会覆盖这里的同名设置。
+# 不填账号时，默认弹出 Chrome 登录，并沿用下面的 [settings] / [ai]。
+
+# 账号设置（可选）。可写多个 [[account]]。
+# [[account]]
+# tenant_name = ""          # 与登录页学校名称完全一致
+# username = ""             # 用户名；密码默认与用户名相同
+# password = ""
+# user_id = ""              # Token 登录时填写（优先于账号密码）
+# token = ""
+# 账号可覆盖全局设置，例如：
+# study_mode = "force"
+# exam_mode = "false"
+
+[settings]
+# 学习模式：
+# false = 不学习
+# true  = 正常学习，跳过已完成内容
+# force = 已完成的也会重新学
+study_mode = "true"
+
+# 考试模式：
+# false = 不考试
+# true  = 正常考试，已及格默认跳过
+# perfect = 追求满分；最后一次机会且题库对不上则停
+# force = 已及格也再考，直到没有次数
+exam_mode = "false"
+
+# 题库没有的题：true 单选随机、多选全选；false 在终端里手输
+random_answer = true
+
+# 每门课最少停留秒数。过快可能不计进度。
+# 也可写成 "30,10"，表示最少 30 秒，再随机 0～10 秒
+study_time = 30
+
+# 视频课完课前按「视频时长 / 倍速」等待：
+# 1 = 按实际时长（最稳）
+# 2 = 按一半时长
+# 0 = 不按视频时长，只按 study_time
+video_speed = 1
+
+# 未加载 apicenext.js 的课是否补发翻页轨迹。默认关。
+# 个别学校不开会返回 10018 时可改为 true
+jupiter_fallback = false
+
+# 每题等待秒数："基础,随机上限"
+exam_question_time = "3,3"
+
+# 允许交卷的最低题库匹配率（%）。random_answer = false 且低于此值时不交卷
+exam_submit_match_rate = 90
+
+# 多账号同时跑时的最大线程数
+max_workers = 5
+
+# 浏览器可执行文件。留空则自动找 Chrome / Chromium / Edge
+# macOS: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# Windows: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+# Linux: "/usr/bin/google-chrome-stable"
+browser_path = ""
+
+# 连接已有浏览器（Docker 等场景）。两项同时有值才生效
+# 宿主机启动：chrome --remote-debugging-port=9222
+cdp_host = ""
+cdp_port = 0
+
+# 等待 Chrome 登录的秒数
+login_timeout = 600
+
+# 输出请求/响应等调试日志
+debug = false
+
+# 题库未命中时，用 OpenAI 兼容接口搜题；失败再回退 random_answer
+[ai]
+enable = false
+base_url = "https://api.deepseek.com"
+api_key = ""
+model = "deepseek-chat"
+timeout = 60
+max_retries = 2

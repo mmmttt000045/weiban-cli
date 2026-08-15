@@ -1,3 +1,5 @@
+"""安全微伴 HTTP API。"""
+
 import hashlib
 import json
 import time

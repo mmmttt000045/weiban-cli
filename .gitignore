@@ -18,10 +18,14 @@ env/
 .env
 
 # Local runtime / secrets — do not commit
+config.toml
 .chrome-profile/
 .session.json
 运行日志.txt
 *.log
+/logs/
+/data/
+/answer.json
 
 # IDE / OS
 .idea/
@@ -29,10 +33,3 @@ env/
 *.iml
 .DS_Store
 Thumbs.db
-
-# Vendored WeBan local files
-vendor/WeBan/__pycache__/
-vendor/WeBan/.venv/
-vendor/WeBan/config.toml
-vendor/WeBan/config.json
-vendor/WeBan/logs/

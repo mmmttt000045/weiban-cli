@@ -18,7 +18,6 @@ import os
 import platform
 import random
 import shutil
-import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -583,10 +582,9 @@ class LoginCaptchaSolver:
             with cls._lock:
                 if not cls._initialized:
                     try:
-                        if getattr(sys, "frozen", False):
-                            model_path = Path(sys._MEIPASS) / "captcha_model.onnx"  # type: ignore[attr-defined]
-                        else:
-                            model_path = Path(__file__).parent / "captcha_model.onnx"
+                        from .paths import CAPTCHA_MODEL
+
+                        model_path = CAPTCHA_MODEL
 
                         if not model_path.exists():
                             log.warning(f"验证码模型文件不存在: {model_path}")
@@ -797,11 +795,8 @@ def check_browser_health(
         resolved = detect_browser()
         if not resolved:
             raise RuntimeError(
-                "未找到 Chrome / Chromium / Edge 浏览器。请通过以下方式之一提供：\n"
-                "  1. 在 config.toml 中配置 cdp_host 和 cdp_port 连接远程浏览器\n"
-                "  2. 在 config.toml 中配置 browser_path 指定浏览器路径\n"
-                "  3. 安装 Playwright: pip install playwright && playwright install chromium\n"
-                "  4. 安装 Chrome、Chromium 或 Edge"
+                "未找到 Chrome / Chromium / Edge 浏览器。请安装 Chrome，"
+                "或传入 browser_path / cdp_host+cdp_port。"
             )
 
     # 4. 健康探测：让 nodriver 自己拉起一次再停掉。临时 profile、端口分配、
@@ -926,13 +921,13 @@ class CaptchaHandler:
                         f"无法连接 CDP 浏览器 ({self.cdp_host}:{self.cdp_port})。"
                         "请检查：\n"
                         "  1. 远程浏览器是否已启动并开放调试端口\n"
-                        "  2. config.toml 中 cdp_host 和 cdp_port 是否正确"
+                        "  2. cdp_host 和 cdp_port 是否正确"
                     ) from e
                 raise RuntimeError(
                     f"无法启动浏览器 ({browser_path or '自动检测'})。"
                     "请尝试以下解决方案：\n"
-                    "  1. 在 config.toml 中配置 browser_path 指定浏览器路径\n"
-                    "  2. 在 config.toml 中配置 cdp_host 和 cdp_port 连接远程浏览器\n"
+                    "  1. 传入 browser_path 指定浏览器路径\n"
+                    "  2. 传入 cdp_host 和 cdp_port 连接远程浏览器\n"
                     "  3. 安装最新版 Chrome 或 Chromium"
                 ) from e
             raise

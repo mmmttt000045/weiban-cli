@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "weiban-cli"
+version = "1.1.0"
+description = "新生安全教育 / 安全微伴 / 麦课命令行工具"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+keywords = [
+    "新生安全教育",
+    "安全微伴",
+    "麦课",
+    "安全课程",
+    "weiban",
+]
+dependencies = [
+    "loguru>=0.7.0",
+    "selenium>=4.1.0",
+    "requests>=2.28.0",
+    "pyaes>=1.6.1",
+    "nodriver>=0.39",
+    "numpy>=2.0",
+    "opencv-python-headless>=4.10",
+]
+
+[project.scripts]
+weiban = "weiban.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+weiban = ["data/answer.json", "data/captcha_model.onnx"]

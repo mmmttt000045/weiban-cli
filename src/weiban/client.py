@@ -1,7 +1,8 @@
+"""学习与考试客户端。"""
+
 import json
 import os
 import re
-import sys
 import threading
 import time
 import webbrowser
@@ -12,19 +13,15 @@ from uuid import uuid4
 
 from loguru import logger
 
-from api import WeBanAPI
-from captcha import CaptchaHandler, LoginCaptchaSolver
-
-if getattr(sys, "frozen", False):
-    base_path = os.path.dirname(os.path.abspath(sys.executable))
-    bundle_path = sys._MEIPASS  # type: ignore[attr-defined]
-else:
-    base_path = os.path.dirname(os.path.abspath(__file__))
-    bundle_path = base_path
-answer_dir = os.path.join(base_path, "answer")
-answer_path = os.path.join(answer_dir, "answer.json")
-root_answer_path = os.path.join(base_path, "answer.json")
-bundle_answer_path = os.path.join(bundle_path, "answer", "answer.json")
+from .api import WeBanAPI
+from .captcha import CaptchaHandler, LoginCaptchaSolver
+from .paths import (
+    LOGS_DIR,
+    answer_dir,
+    answer_path,
+    bundle_answer_path,
+    root_answer_path,
+)
 
 
 def clean_text(text):
@@ -585,7 +582,7 @@ class WeBanClient:
                 account_id = (
                     self.api.account or self.api.user.get("userId") or "unknown"
                 )
-                captcha_dir = os.path.join(base_path, "logs", account_id)
+                captcha_dir = os.path.join(LOGS_DIR, account_id)
                 os.makedirs(captcha_dir, exist_ok=True)
                 captcha_path = os.path.join(captcha_dir, "verify_code.png")
                 with open(captcha_path, "wb") as f:
@@ -605,7 +602,7 @@ class WeBanClient:
             if self.api.user.get("userId"):
                 return self.api.user
             self.log.error(
-                f"登录出错，请检查 config.toml 内账号密码，或删除文件后重试: {res}"
+                f"登录出错，请加 --relogin 重新登录，或检查账号密码: {res}"
             )
             break
         return None
