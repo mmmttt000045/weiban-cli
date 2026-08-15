@@ -23,7 +23,7 @@ study_mode = "true"
 # 考试模式：
 # false = 不考试
 # true  = 正常考试，已及格默认跳过
-# perfect = 追求满分；最后一次机会且题库对不上则停
+# perfect = 未达目标分则再次调用；最后一次机会且题库对不上则停
 # force = 已及格也再考，直到没有次数
 exam_mode = "false"
 

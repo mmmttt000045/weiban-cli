@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""安全微伴命令行：浏览器登录、刷课、考试。"""
+"""安全微伴命令行：浏览器登录、课程与考试接口。"""
 
 from __future__ import annotations
 
@@ -61,8 +61,8 @@ def setup_logger(debug: bool = False):
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="安全微伴命令行：Chrome 登录或按 config.toml 跑学习和考试",
-        epilog="仅供学习交流，后果自负。不要提交 config.toml、.session.json 或运行日志。",
+        description="安全微伴命令行：Chrome 登录，或按 config.toml 调用课程与考试接口",
+        epilog="使用前请阅读 README 免责声明。不要提交 config.toml、.session.json 或运行日志。",
     )
     parser.add_argument(
         "--config",
@@ -77,12 +77,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--no-study", action="store_true", help="跳过课程学习")
     parser.add_argument("--exam", action="store_true", help="学完后自动考试")
     parser.add_argument("--no-exam", action="store_true", help="跳过考试，覆盖配置文件里的考试设置")
-    parser.add_argument("--exam-only", action="store_true", help="只考试，不刷课")
+    parser.add_argument("--exam-only", action="store_true", help="只调用考试接口，不处理课程学习")
     parser.add_argument(
         "--exam-mode",
         choices=("true", "perfect", "force"),
         default=None,
-        help="考试模式：true 正常 / perfect 追求满分 / force 强制重考",
+        help="考试模式：true 常规 / perfect 未达目标分则再考 / force 忽略已完成状态",
     )
     parser.add_argument(
         "--random-answer",
@@ -287,7 +287,7 @@ def run_one(
     elif do_exam:
         log.success("本轮考试结束")
     else:
-        log.success("本轮刷课结束")
+        log.success("本轮课程流程结束")
     return True
 
 
@@ -320,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(args, raw, base_settings, preview, valid_accounts, config_path, log) -> int:
     log.info(f"安全微伴 CLI {__version__}")
-    log.info("仅供学习交流，后果自负。间隔太短可能不计进度或触发风控。")
+    log.info("使用前请阅读 README 免责声明。")
     if config_path.exists():
         log.info(f"已加载配置：{config_path}")
     else:
