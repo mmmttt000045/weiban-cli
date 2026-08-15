@@ -10,7 +10,8 @@ from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 
-from .paths import PROFILE_DIR, SESSION_PATH
+import status
+from paths import PROFILE_DIR, SESSION_PATH
 
 LOGIN_URL = "https://weiban.mycourse.cn/#/login"
 
@@ -129,7 +130,8 @@ def wait_for_login(driver, timeout: int, log) -> dict:
     log.info("请在弹出的 Chrome 里完成登录（选学校 / 账号密码 / 验证码）")
     log.info("登录成功后不用关浏览器，脚本会自动继续")
     deadline = time.time() + timeout
-    last_hint = 0.0
+    last_hint = time.time()
+    status.set_status("等待登录")
     while time.time() < deadline:
         user = extract_user(driver)
         if user:
@@ -138,14 +140,16 @@ def wait_for_login(driver, timeout: int, log) -> dict:
             log.success(f"登录成功：{name} @ {school}")
             return user
         now = time.time()
-        if now - last_hint > 15:
-            log.info(f"仍在等待登录… 剩余 {int(deadline - now)} 秒")
+        left = int(deadline - now)
+        status.set_status(f"等待登录 · 剩余 {status.format_duration(left)}")
+        if now - last_hint >= status.INTERVAL:
+            log.info(f"仍在等待登录 · 剩余 {status.format_duration(left)}")
             last_hint = now
         time.sleep(2)
     raise TimeoutError("等待登录超时。请重新运行，并在时限内完成登录。")
 
 
-def open_chrome() -> webdriver.Chrome:
+def open_chrome(*, fresh: bool = False) -> webdriver.Chrome:
     PROFILE_DIR.mkdir(exist_ok=True)
     options = Options()
     options.add_argument(f"--user-data-dir={PROFILE_DIR}")
@@ -157,13 +161,22 @@ def open_chrome() -> webdriver.Chrome:
     driver = webdriver.Chrome(service=Service(), options=options)
     driver.set_page_load_timeout(60)
     driver.get(LOGIN_URL)
+    if fresh:
+        try:
+            driver.execute_script(
+                "try{localStorage.clear()}catch(e){};"
+                "try{sessionStorage.clear()}catch(e){};"
+            )
+        except WebDriverException:
+            pass
+        driver.get(LOGIN_URL)
     return driver
 
 
 def browser_login(timeout: int, log) -> dict:
     driver = None
     try:
-        driver = open_chrome()
+        driver = open_chrome(fresh=True)
         return wait_for_login(driver, timeout, log)
     finally:
         if driver is not None:

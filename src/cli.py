@@ -13,9 +13,10 @@ from typing import Any
 
 from loguru import logger
 
-from . import __version__
-from .client import WeBanClient
-from .config import (
+__version__ = "1.1.0"
+
+from client import WeBanClient
+from config import (
     DEFAULTS,
     as_bool,
     default_config_path,
@@ -25,17 +26,37 @@ from .config import (
     mode_enabled,
     parse_study_time,
 )
-from .paths import LOG_PATH
-from .session import browser_login, clear_session, load_session, save_session
+import status
+from paths import LOG_PATH
+from session import browser_login, clear_session, load_session, save_session
 
 _SYNC_LOCK = threading.Lock()
 
 
 def setup_logger(debug: bool = False):
     logger.remove()
-    logger.add(sys.stderr, level="DEBUG" if debug else "INFO")
-    logger.add(str(LOG_PATH), level="DEBUG", retention="3 days", encoding="utf-8")
-    return logger.bind(account="cli")
+    stderr_fmt = (
+        "<green>{time:HH:mm:ss}</green> | <level>{level:<7}</level> | <level>{message}</level>"
+    )
+    file_fmt = (
+        "{time:YYYY-MM-DD HH:mm:ss} | {level:<7} | "
+        "{name}:{function}:{line} | {message}"
+    )
+    logger.add(sys.stderr, level="DEBUG" if debug else "INFO", format=stderr_fmt)
+    logger.add(
+        str(LOG_PATH),
+        level="DEBUG",
+        format=file_fmt,
+        retention="3 days",
+        encoding="utf-8",
+    )
+    bound = logger.bind(account="cli")
+
+    def _touch(_message):
+        status.mark_log()
+
+    logger.add(_touch, level="INFO")
+    return bound
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -73,6 +94,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--exam-match", type=int, default=None, help="允许交卷的最低题库匹配率")
     parser.add_argument("--video-speed", type=float, default=None, help="视频课等待倍速，0 表示只按 --interval")
     parser.add_argument("--debug", action="store_true", help="输出接口调试日志")
+    parser.add_argument("--ai", action="store_true", help="题库未命中时用 DeepSeek 搜题")
+    parser.add_argument(
+        "--ai-model",
+        default=None,
+        help="DeepSeek 模型，默认 deepseek-v4-flash，也可 deepseek-v4-pro",
+    )
     parser.add_argument("--version", action="version", version=f"weiban {__version__}")
     return parser.parse_args(argv)
 
@@ -97,6 +124,13 @@ def apply_cli(settings: dict[str, Any], args: argparse.Namespace) -> dict[str, A
         merged["video_speed"] = args.video_speed
     if args.debug:
         merged["debug"] = True
+
+    ai = dict(merged.get("ai") or {})
+    if args.ai:
+        ai["enable"] = True
+    if args.ai_model:
+        ai["model"] = args.ai_model
+    merged["ai"] = ai
 
     interval, bias = parse_study_time(
         merged.get("study_time"),
@@ -207,7 +241,7 @@ def run_one(
             if use_browser_session:
                 clear_session()
             return False
-        log.info("模拟打开首页")
+        log.debug("模拟打开首页")
         client.simulate_home_page()
 
         if do_exam:
@@ -219,11 +253,13 @@ def run_one(
             interval = int(settings["interval"])
             bias = int(settings["bias"])
             study_mode = "force" if str(settings.get("study_mode")) == "force" else "true"
+            status.set_status("学习中")
             log.info(f"开始学习，每门课 {interval}+0~{bias} 秒")
             client.exam_mode = exam_mode if do_exam else "false"
             client.run_study(f"{interval},{bias}", study_mode)
 
         if do_exam:
+            status.set_status("考试中")
             log.info(f"开始考试（模式: {exam_mode}）")
             client.run_exam(
                 exam_mode=exam_mode,
@@ -247,11 +283,11 @@ def run_one(
         return False
 
     if do_study and do_exam:
-        log.success("本轮学习和考试结束")
+        log.success("本轮结束")
     elif do_exam:
         log.success("本轮考试结束")
     else:
-        log.success("本轮刷课结束。需要考试时加 --exam，或在 config.toml 设置 exam_mode")
+        log.success("本轮刷课结束")
     return True
 
 
@@ -274,6 +310,15 @@ def main(argv: list[str] | None = None) -> int:
 
     preview = apply_cli(base_settings, args)
     log = setup_logger(debug=as_bool(preview.get("debug"), False))
+    status.start(log.info)
+    status.set_status("启动")
+    try:
+        return _run(args, raw, base_settings, preview, valid_accounts, config_path, log)
+    finally:
+        status.stop()
+
+
+def _run(args, raw, base_settings, preview, valid_accounts, config_path, log) -> int:
     log.info(f"安全微伴 CLI {__version__}")
     log.info("仅供学习交流，后果自负。间隔太短可能不计进度或触发风控。")
     if config_path.exists():
@@ -285,7 +330,6 @@ def main(argv: list[str] | None = None) -> int:
         jobs = []
         for index, account in enumerate(valid_accounts, start=1):
             settings = apply_cli(merge_account(account, base_settings), args)
-            settings["ai"] = raw.get("ai") or {}
             name = (
                 str(account.get("username") or account.get("user_id") or f"account_{index}")
             )

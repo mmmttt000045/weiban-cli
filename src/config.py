@@ -6,7 +6,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from .paths import RUNTIME_DIR
+from paths import RUNTIME_DIR
 
 CONFIG_NAME = "config.toml"
 EXAMPLE_NAME = "config.example.toml"

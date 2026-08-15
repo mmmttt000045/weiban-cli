@@ -13,9 +13,11 @@ from uuid import uuid4
 
 from loguru import logger
 
-from .api import WeBanAPI
-from .captcha import CaptchaHandler, LoginCaptchaSolver
-from .paths import (
+import status
+from ai import search_question as ai_search_question
+from api import WeBanAPI
+from captcha import CaptchaHandler, LoginCaptchaSolver
+from paths import (
     LOGS_DIR,
     answer_dir,
     answer_path,
@@ -225,7 +227,6 @@ class WeBanClient:
         self.cdp_host = cdp_host
         self.cdp_port = cdp_port
         self.ai_config = ai_config
-        self._ai_key_warned = False  # api_key 未配置提醒只打一次
         if user and all([user.get("userId"), user.get("token")]):
             self.api = WeBanAPI(user=user, debug=debug, log=log)
         elif all([self.tenant_name, account, password]):
@@ -301,8 +302,8 @@ class WeBanClient:
                 res = fn()
                 if not _check_code_ok(res):
                     self.log.debug(f"首页{name}返回异常：{res}")
-            except PermissionError:
-                raise  # Token 失效（被顶号等），立即终止该账号
+            except PermissionError as exc:
+                self.log.debug(f"首页{name}无权限，忽略：{exc}")
             except OSError as e:  # 网络异常（DNS/连接/SSL）忽略，不影响主流程
                 self.log.debug(f"首页{name}请求失败（网络异常）：{e}")
 
@@ -326,15 +327,17 @@ class WeBanClient:
                 # 官方普通类型公告有阅读倒计时（minReadLength 秒），
                 # 倒计时结束才可点击"下一条/关闭"确认；上限 300s 防极端值
                 if ntype not in (3, 4, 5) and isinstance(min_read, (int, float)) and min_read > 0:
-                    time.sleep(min(min_read, 300))
+                    status.sleep_with_status(
+                        min(min_read, 300), f"阅读公告：{title or nid}"
+                    )
                 try:
                     self.api.view_must_notice(nid)
-                except PermissionError:
-                    raise  # Token 失效，立即终止该账号
+                except PermissionError as exc:
+                    self.log.debug(f"确认必读公告无权限，忽略：{exc}")
                 except OSError as e:
                     self.log.debug(f"确认必读公告失败（网络异常）：{e}")
-        except PermissionError:
-            raise  # Token 失效，立即终止该账号
+        except PermissionError as exc:
+            self.log.debug(f"必读公告无权限，忽略：{exc}")
         except OSError as e:
             self.log.debug(f"必读公告流程失败（网络异常）：{e}")
 
@@ -344,8 +347,8 @@ class WeBanClient:
             qlist = q.get("data") if isinstance(q.get("data"), list) else []
             if q.get("code", "-1") == "0" and qlist:
                 self.log.info(f"存在 {len(qlist)} 个待答问卷（官方会弹窗提示，请前往网页完成）")
-        except PermissionError:
-            raise  # Token 失效，立即终止该账号
+        except PermissionError as exc:
+            self.log.debug(f"问卷列表无权限，忽略：{exc}")
         except OSError as e:
             self.log.debug(f"问卷列表请求失败（网络异常）：{e}")
 
@@ -463,7 +466,7 @@ class WeBanClient:
             return ""
         tenant_list = self.api.get_tenant_list_with_letter()
         if tenant_list.get("code", -1) == "0":
-            self.log.info("获取学校列表成功")
+            self.log.debug("获取学校列表成功")
         tenant_names = []
         maybe_names = []
         for item in tenant_list.get("data", []):
@@ -471,14 +474,13 @@ class WeBanClient:
                 name = entry.get("name", "")
                 tenant_names.append(name)
                 if self.tenant_name == name.strip():
-                    self.log.success(f"找到学校代码: {entry['code']}")
+                    self.log.debug(f"匹配到学校：{name}")
                     return entry["code"]
                 if self.tenant_name in name:
                     maybe_names.append(name)
-        self.log.error(f"{tenant_names}")
+        self.log.debug(f"学校列表共 {len(tenant_names)} 所")
         self.log.error(
-            f"没找到你的学校代码，请检查学校全称是否正确"
-            f"（上面是有效的学校名称）: {self.tenant_name}"
+            f"没找到学校「{self.tenant_name}」，请核对登录页上的学校全称"
         )
         if maybe_names:
             self.log.error(f"可能的学校名称: {maybe_names}")
@@ -546,15 +548,30 @@ class WeBanClient:
             exam_est = self._eta_exam_avg or (50 * 4.5 + 15)
             eta += exam_est * exam_left
         eta = max(0, int(eta))
+        data["_eta"] = eta
         if output:
-            eta_str = self._format_duration(eta)
-            self.log.info(
-                f"{project_prefix} 进度：必修课 {data['requiredFinishedNum']}/{data['requiredNum']}，"
-                f"推送课 {data['pushFinishedNum']}/{data['pushNum']}，"
-                f"自选课 {data['optionalFinishedNum']}/{data['optionalNum']}，"
-                f"考试 {data['examFinishedNum']}/{data['examNum']}，预计剩余 {eta_str}"
-            )
+            self.log.info(f"{self._format_progress(data)} · 约剩 {self._format_duration(eta)}")
         return progress
+
+    @staticmethod
+    def _format_progress(data: dict) -> str:
+        parts = [f"必修 {data.get('requiredFinishedNum')}/{data.get('requiredNum')}"]
+        if data.get("pushNum"):
+            parts.append(f"推送 {data.get('pushFinishedNum')}/{data.get('pushNum')}")
+        if data.get("optionalNum"):
+            parts.append(f"自选 {data.get('optionalFinishedNum')}/{data.get('optionalNum')}")
+        if data.get("examNum"):
+            parts.append(f"考试 {data.get('examFinishedNum')}/{data.get('examNum')}")
+        return " · ".join(parts)
+
+    @staticmethod
+    def _short_course_label(category_prefix: str, course: dict) -> str:
+        kind = category_prefix.split()[0] if category_prefix else "课程"
+        category = category_prefix.split("/", 1)[-1] if "/" in category_prefix else ""
+        name = course.get("resourceName") or "未命名课程"
+        if category:
+            return f"{kind} · {category} / {name}"
+        return f"{kind} · {name}"
 
     # ---- login --------------------------------------------------------------
 
@@ -623,8 +640,9 @@ class WeBanClient:
             self.study_base_time = 20
             self.study_random_upper = 10
 
-        self.log.info(
-            f"每门课学习时长: {self._format_duration(self.study_base_time)}~{self._format_duration(self.study_base_time + self.study_random_upper)}"
+        self.log.debug(
+            f"每门课学习时长: {self._format_duration(self.study_base_time)}~"
+            f"{self._format_duration(self.study_base_time + self.study_random_upper)}"
         )
 
         force_restudy = study_mode == "force"
@@ -661,7 +679,8 @@ class WeBanClient:
                     f"{project_prefix}：{notice or '项目尚未开放，暂不可学习'}，跳过"
                 )
                 continue
-            self.log.info(f"开始处理任务：{project_prefix}")
+            self.log.info(f"开始项目：{project_prefix}")
+            status.set_status(f"项目 {project_prefix}")
             # 对齐官方 H5：进入学习项目页即发 initIndex（项目详情初始化），
             # 不依赖课程是否加载 apicenext.js
             try:
@@ -720,7 +739,7 @@ class WeBanClient:
                                     + d["pushFinishedNum"]
                                     + d["optionalFinishedNum"]
                                 )
-                            ok = self._study_one_course(
+                            status = self._study_one_course(
                                 course,
                                 task,
                                 category_prefix,
@@ -728,24 +747,39 @@ class WeBanClient:
                                 answers_json,
                                 force_restudy,
                             )
-                            if not ok:
+                            if status is False:
                                 self.log.error(
                                     "检测到行为异常或账号锁定，已停止本账号后续学习"
                                 )
                                 return
                             progress_after = self.get_progress(
-                                task["userProjectId"], project_prefix
+                                task["userProjectId"], project_prefix, output=False
                             )
-                            if progress_after.get("code", -1) == "0":
-                                d = progress_after["data"]
-                                finished_after = (
-                                    d["requiredFinishedNum"]
-                                    + d["pushFinishedNum"]
-                                    + d["optionalFinishedNum"]
-                                )
-                                if finished_after <= finished_before:
-                                    self.log.warning(
-                                        f"{course_prefix}：完课成功但进度未更新，请手动检查"
+                            if status == "done":
+                                if progress_after.get("code", -1) == "0":
+                                    d = progress_after["data"]
+                                    finished_after = (
+                                        d["requiredFinishedNum"]
+                                        + d["pushFinishedNum"]
+                                        + d["optionalFinishedNum"]
+                                    )
+                                    eta = d.get("_eta")
+                                    eta_part = (
+                                        f" · 约剩 {self._format_duration(eta)}"
+                                        if eta is not None
+                                        else ""
+                                    )
+                                    self.log.success(
+                                        f"完成  {course.get('resourceName')}  ·  "
+                                        f"{self._format_progress(d)}{eta_part}"
+                                    )
+                                    if finished_after <= finished_before:
+                                        self.log.warning(
+                                            f"{course_prefix}：完课成功但进度未更新，请手动检查"
+                                        )
+                                else:
+                                    self.log.success(
+                                        f"完成  {course.get('resourceName')}"
                                     )
                         except PermissionError:
                             raise  # Token 失效，立即终止该账号
@@ -776,34 +810,36 @@ class WeBanClient:
         project_prefix: str,
         answers_json: dict,
         force_restudy: bool,
-    ) -> bool:
+    ) -> bool | str:
         """处理单门课程：加载 apicenext.js 的走 jupiter 翻页轨迹；
 无 apicenext 的默认只答题+完课（对齐官方页面行为），配置
 jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
 
-        :return: True 可继续下一门；False 表示账号异常/锁定，应停止本账号
+        :return: "done" 已完课；"skip" 跳过；False 账号异常应停跑
         """
         course_prefix = f"{category_prefix}/{course['resourceName']}"
 
         if not force_restudy and int(course.get("finished", 0)) == 1:
-            return True
+            return "skip"
 
-        self.log.info(f"学习： {course_prefix}")
+        course_label = self._short_course_label(category_prefix, course)
+        status.set_status(f"学习 {course.get('resourceName') or course_label}")
+        self.log.info(f"学习  {course_label}")
         # 官方 navToDetail 先 study.do，成功才进入课程页/取课程 URL；
         # 失败（含课程未开始/未开放）toast 服务端 msg 并跳过本门课
         study_res = self.api.study(course["resourceId"], task["userProjectId"])
         if not _check_code_ok(study_res):
             msg = study_res.get("message") or study_res.get("msg") or "课程暂时无法学习"
-            self.log.warning(f"{course_prefix}：{msg}，跳过")
-            return True
+            self.log.warning(f"{course_label}：{msg}，跳过")
+            return "skip"
         study_start = time.time()
 
         if "userCourseId" not in course:
-            self.log.success(f"{course_prefix} 完成")
-            return True
+            self.log.debug(f"{course_prefix} 无需完课接口")
+            return "done"
 
         course_url = self._build_course_url(course, task)
-        self.log.info(f"{course_prefix}：{course_url.split('?')[0]}")
+        self.log.debug(f"{course_prefix}：{course_url.split('?')[0]}")
         query = parse_qs(urlparse(course_url).query)
         source_str = get_source_str(query)
 
@@ -840,11 +876,11 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
         # jupiter_fallback=true（个别学校要求全部微课都有轨迹）
         trace_enabled = uses_apinext or self.jupiter_fallback
         if total_step and trace_enabled:
-            self.log.info(
-                f"total_step={total_step} ({item_info.get('total_step_source', '')})"
+            self.log.debug(
+                f"翻页 {total_step} 步（{item_info.get('total_step_source', '')}）"
             )
             if not uses_apinext:
-                self.log.info("  课程未加载 apicenext.js，补充翻页轨迹上报")
+                self.log.debug("课程未加载 apicenext.js，补充翻页轨迹上报")
             self.handle_apinext(
                 course["userCourseId"],
                 course["resourceId"],
@@ -872,7 +908,7 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
                 ),
             ]:
                 if qlist:
-                    self.log.info(f"  {label} {len(qlist)} 道")
+                    hits = 0
                     for i, q in enumerate(qlist):
                         hit = self._answer_question(
                             q,
@@ -881,16 +917,19 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
                             save_func,
                             source_str,
                         )
-                        self.log.info(
-                            f"    {i + 1}/{len(qlist)} {'✓' if hit else '未命中'}"
+                        if hit:
+                            hits += 1
+                        self.log.debug(
+                            f"{label} {i + 1}/{len(qlist)} {'命中' if hit else '未命中'}"
                         )
                         time.sleep(0.5)
+                    self.log.info(f"{label} {hits}/{len(qlist)}")
         elif question_data:
-            self.log.info(f"  list_question: code={question_data.get('code')}")
+            self.log.debug(f"list_question: code={question_data.get('code')}")
         if item_info.get("has_exam") and not question_data.get("data", {}).get(
             "examQuestionList"
         ):
-            self.log.info("  检测到题目标记但 list_question 无课后习题，可能为内联题目")
+            self.log.debug("检测到题目标记但 list_question 无课后习题，可能为内联题目")
 
         # 3. 确保满足最低学习时长（服务端要求 study 后至少学习 study_time 秒才接受完课）
         elapsed = time.time() - study_start
@@ -900,18 +939,23 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
         if self.video_speed > 0 and video_duration > 0:
             video_need = video_duration / self.video_speed
             if video_need > study_time:
-                self.log.info(
-                    f"视频课程按 {self.video_speed:g} 倍速对齐：等待 "
-                    f"{self._format_duration(video_need)}"
-                    f"（视频时长 {self._format_duration(video_duration)}）"
+                self.log.debug(
+                    f"视频 {self._format_duration(video_duration)}，"
+                    f"{self.video_speed:g} 倍速对齐"
                 )
                 study_time = video_need
         remaining = study_time - elapsed
         if remaining > 0:
-            self.log.info(
-                f"等待学习时长 {self._format_duration(remaining)} (已用 {self._format_duration(elapsed)}/{self._format_duration(study_time)})"
+            extra = ""
+            if video_duration:
+                extra = f"（视频 {self._format_duration(video_duration)}）"
+            if remaining >= 3:
+                self.log.info(f"等待 {self._format_duration(remaining)}{extra}")
+            else:
+                self.log.debug(f"等待 {self._format_duration(remaining)}{extra}")
+            status.sleep_with_status(
+                remaining, f"学习 {course.get('resourceName') or course_label}"
             )
-            time.sleep(remaining)
 
         # 4. jupiter finish=1 完成标记（提交前上报学习完成，与翻页轨迹同条件）
         if total_step and trace_enabled:
@@ -930,11 +974,11 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
         res = self._finish_course(course, task, query, course_url, unique_no)
         # 完课走 JSONP（sdk.js finishWxCourse）：checkCode 只认 code∈{0,1}
         if not _check_code_ok(res, allow_200=False):
-            self.log.error(f"{course_prefix} 完成失败：{res}")
-            return not self._is_account_blocked(res)
+            self.log.error(f"{course_label} 完成失败：{res}")
+            return False if self._is_account_blocked(res) else "skip"
 
-        self.log.success(f"{course_prefix} 完成")
-        return True
+        self.log.debug(f"{course_prefix} 完课接口成功")
+        return "done"
 
     def _finish_course(
         self,
@@ -1058,6 +1102,7 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
                 )
                 continue
             self.log.info(f"开始考试项目 {project['projectName']}")
+            status.set_status(f"考试 {project['projectName']}")
             user_project_id = project["userProjectId"]
 
             exam_plans = self.api.exam_list_plan(user_project_id)
@@ -1209,6 +1254,7 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
 
                 # ── 处理无答案题目 ──
                 for i, question in enumerate(no_answer):
+                    status.set_status(f"考试补题 {i + 1}/{len(no_answer)}")
                     type_label = question.get("typeLabel", "未知")
 
                     # 优先尝试 AI 搜题
@@ -1298,6 +1344,7 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
                 if have_answer:
                     self.log.info(f"开始答题库中的题目，共 {len(have_answer)} 道题目")
                 for i, question in enumerate(have_answer):
+                    status.set_status(f"考试 {i + 1}/{len(have_answer)}")
                     self.log.info(
                         f"[{i + 1}/{len(have_answer)}] 题目在题库中，开始答题"
                     )
@@ -1523,8 +1570,8 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
                 except OSError:
                     pass  # 视频元数据获取失败按普通课程处理
                 result["video_duration"] = video_duration
-                self.log.info(
-                    f"视频课程，视频时长 "
+                self.log.debug(
+                    f"视频课程，时长 "
                     f"{self._format_duration(video_duration) if video_duration else '未知'}"
                 )
 
@@ -1640,10 +1687,11 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
                         nonstr=nonstr,
                         unique_no=unique_no,
                     )
+                    status.set_status(f"翻页 {label}")
                     if not resp.get("success"):
                         self.log.warning(f"apinext [{label}] 返回异常：{resp}")
                     else:
-                        self.log.info(f"apinext [{label}] finish={finish} 已发送")
+                        self.log.debug(f"apinext [{label}] finish={finish} 已发送")
                     return
                 except PermissionError:
                     raise  # Token 失效，立即终止该账号
@@ -1657,7 +1705,7 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
                         self.log.warning(f"apinext [{label}] 失败：{e}")
 
         if finish == 2:
-            self.log.info(f"apinext 发送中间步骤，共 {total_step} 步")
+            self.log.debug(f"apinext 发送中间步骤，共 {total_step} 步")
             for step in range(1, total_step + 1):
                 if step_delay:
                     time.sleep(step_delay)
@@ -1779,162 +1827,17 @@ jupiter_fallback=true 时也补翻页轨迹。再答题，最后完课。
         if not _check_code_ok(res):
             self.log.error(f"答题失败，请重新开启考试：{res}")
             return False
-        self.log.info("保存答案成功")
+        self.log.debug("保存答案成功")
         return True
 
     def _ai_search_question(self, question: dict) -> list:
-        """使用 AI 服务获取题目答案
-
-        :param question: 题目字典
-        :return: 选中的选项 ID 列表
-        """
-        if not self.ai_config or not self.ai_config.get("enable"):
-            return []
-
-        api_key = self.ai_config.get("api_key", "").strip()
-        base_url = self.ai_config.get("base_url", "https://api.deepseek.com").strip()
-        model = self.ai_config.get("model", "deepseek-v4-pro").strip()
-        timeout = int(self.ai_config.get("timeout", 60))
-        max_retries = int(self.ai_config.get("max_retries", 2))
-
-        if not api_key and not self._ai_key_warned:
-            self.log.warning("AI 搜题已启用，但未配置 api_key")
-            self._ai_key_warned = True
-
-        title = question.get("title", "")
-        type_label = question.get("typeLabel", "未知")
-        options = question.get("optionList", [])
-        opt_count = len(options)
-
-        options_str = "\n".join(
-            [f"{i + 1}. {opt['content']}" for i, opt in enumerate(options)]
+        """使用 DeepSeek 获取题目答案，失败返回空列表。"""
+        return ai_search_question(
+            question,
+            self.ai_config or {},
+            self.api.session,
+            self.log,
         )
-
-        prompt = f"""你是一个在线教育考试答题助手。请根据题目和选项，给出正确答案。
-
-【题目类型】{type_label}
-
-【题目】{title}
-
-【选项】
-{options_str}
-
-【规则】
-1. 单选题/判断题：answers 只能包含 1 个选项序号
-2. 多选题：answers 包含所有正确选项的序号
-3. 选项序号为 1-based，有效范围：1~{opt_count}
-
-【输出格式】严格输出一个 JSON 对象，不要输出任何其他内容：
-{{"answers":[1],"reason":"理由"}}"""
-
-        self.log.info(f"AI 搜题：{title[:40]}...")
-
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        }
-
-        payload = {
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
-        }
-
-        url = f"{base_url.rstrip('/')}/chat/completions"
-        content = None
-
-        for attempt in range(1, max_retries + 1):
-            try:
-                resp = self.api.session.post(
-                    url, headers=headers, json=payload, timeout=timeout
-                )
-                resp.raise_for_status()
-                res_data = resp.json()
-
-                usage = res_data.get("usage", {})
-                if usage:
-                    self.log.debug(
-                        f"AI token 用量 — prompt: {usage.get('prompt_tokens', '?')}, "
-                        f"completion: {usage.get('completion_tokens', '?')}, "
-                        f"total: {usage.get('total_tokens', '?')}"
-                    )
-
-                content = res_data["choices"][0]["message"]["content"].strip()
-                break
-
-            except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
-                if attempt < max_retries:
-                    wait = attempt * 2
-                    self.log.warning(
-                        f"AI 搜题第 {attempt} 次请求失败，{wait}s 后重试：{e}"
-                    )
-                    time.sleep(wait)
-                else:
-                    self.log.error(f"AI 搜题请求失败（已重试 {max_retries} 次）：{e}")
-                    return []
-
-        if not content:
-            return []
-
-        # 解析 AI 返回的 JSON
-        raw_indices = self._parse_ai_answer(content)
-        if raw_indices is None:
-            self.log.warning(f"AI 返回内容解析失败，原始内容：{content[:200]}")
-            return []
-
-        # 校验并映射为选项 ID
-        valid_ids = []
-        for idx in raw_indices:
-            try:
-                val = int(idx)
-            except (ValueError, TypeError):
-                continue
-            if 1 <= val <= opt_count:
-                valid_ids.append(options[val - 1]["id"])
-                self.log.info(f"AI 推荐：{val}. {options[val - 1]['content']}")
-            else:
-                self.log.warning(
-                    f"AI 返回的选项序号 {val} 超出范围 1~{opt_count}，忽略"
-                )
-
-        if not valid_ids:
-            self.log.warning("AI 返回的答案未能匹配任何有效选项")
-
-        return valid_ids
-
-    @staticmethod
-    def _parse_ai_answer(content: str) -> list | None:
-        """从 AI 返回内容中提取 answers 序号列表
-
-        :param content: AI 返回的原始文本
-        :return: 答案序号列表，解析失败返回 None
-        """
-        # 去除 markdown 代码块包裹
-        json_str = content
-        if "```" in json_str:
-            match = re.search(r"```(?:json)?\s*(.*?)\s*```", json_str, re.DOTALL)
-            if match:
-                json_str = match.group(1).strip()
-
-        # 方式一：直接解析 JSON
-        try:
-            data = json.loads(json_str)
-            answers = data.get("answers", [])
-            if isinstance(answers, list) and answers:
-                return answers
-        except (json.JSONDecodeError, TypeError):
-            pass
-
-        # 方式二：用正则从文本中提取第一个 {"answers": [...]} 结构
-        match = re.search(r'"answers"\s*:\s*\[([\d\s,]+)\]', json_str)
-        if match:
-            try:
-                return [int(x) for x in match.group(1).split(",") if x.strip()]
-            except (ValueError, TypeError):
-                pass
-
-        return None
 
     # ---- sync answers -------------------------------------------------------
 

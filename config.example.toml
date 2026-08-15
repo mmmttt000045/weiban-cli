@@ -70,11 +70,18 @@ login_timeout = 600
 # 输出请求/响应等调试日志
 debug = false
 
-# 题库未命中时，用 OpenAI 兼容接口搜题；失败再回退 random_answer
+# 题库未命中时用 DeepSeek 搜题；失败再回退 random_answer
+# 密钥也可写在环境变量 DEEPSEEK_API_KEY，申请：https://platform.deepseek.com
 [ai]
 enable = false
 base_url = "https://api.deepseek.com"
 api_key = ""
-model = "deepseek-chat"
+# 官方现用模型：deepseek-v4-flash（快、便宜，考试默认）或 deepseek-v4-pro
+# 旧名 deepseek-chat / deepseek-reasoner 已下线，会自动改成上面两个
+model = "deepseek-v4-flash"
+# V4 默认会思考。考试选择题关掉更快，JSON 也更稳
+thinking = false
+# 打开思考时：low / high / max
+reasoning_effort = "low"
 timeout = 60
 max_retries = 2

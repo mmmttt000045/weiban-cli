@@ -23,11 +23,14 @@ def pkcs7_pad(data: bytes, block_size: int = 16) -> bytes:
 def handle_response(response: requests.Response) -> dict[str, Any]:
     """处理接口响应"""
     if response.status_code != 200:
-        if response.status_code == 403:
-            raise PermissionError("Token 无效，不允许同时登录，请重试")
+        text = response.text or ""
         if response.status_code == 401:
             raise PermissionError("Token 无效，请检查账号信息")
-        print(f"请求失败：{response.status_code} {response.text}")
+        if response.status_code == 403 and (
+            "同时登录" in text or "Token" in text or "token" in text or "顶号" in text
+        ):
+            raise PermissionError("Token 无效，不允许同时登录，请重试")
+        logger.warning(f"请求失败：{response.status_code} {text[:200]}")
         return {}
     try:
         return response.json()

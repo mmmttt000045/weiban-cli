@@ -1,10 +1,10 @@
 # 新生安全教育
 
-高校 **新生安全教育**、**安全微伴**、**麦课**（[weiban.mycourse.cn](https://weiban.mycourse.cn)）命令行工具。
+高校 **新生安全教育**、**安全微伴**、**麦课**（[weiban.mycourse.cn](https://weiban.mycourse.cn)）命令行工具。**已适配 2026 最新版**：课程学习、完课、考试、验证码，以及 DeepSeek V4（`deepseek-v4-flash` / `deepseek-v4-pro`）搜题。
 
 用 Chrome 登录一次后，可自动完成未学课程；需要时再考试。常见叫法还包括：大学安全教育、安全课程学习、专题学习、安全微课。
 
-> 搜「新生安全教育」「安全微伴刷课」「麦课 安全教育」时，本仓库指的就是这个站点上的课程，不是别的网课平台。
+> 搜「新生安全教育」「安全微伴刷课」「麦课 安全教育」「2026 新生安全教育」时，本仓库指的就是这个站点上的课程，不是别的网课平台。
 
 ## 免责声明
 
@@ -62,7 +62,7 @@ python main.py
 或：
 
 ```bash
-PYTHONPATH=src python -m weiban
+PYTHONPATH=src python -m cli
 ```
 
 第一次运行会打开 Chrome，进入安全微伴登录页。选好学校、完成账号密码和验证码后，**不要关浏览器**，脚本检测到登录态会自动继续。
@@ -85,6 +85,19 @@ python main.py --exam
 python main.py --exam-only
 ```
 
+题库没有的题用 DeepSeek 搜（需在 `config.toml` 或环境变量里配置密钥）：
+
+```bash
+export DEEPSEEK_API_KEY=sk-...
+python main.py --exam --ai
+```
+
+默认模型是 `deepseek-v4-flash`。更难的题可换成 Pro：
+
+```bash
+python main.py --exam --ai --ai-model deepseek-v4-pro
+```
+
 ## 配置文件
 
 把 `config.example.toml` 复制为 `config.toml` 后，学习和考试参数、浏览器路径、CDP、AI 搜题都可以写在文件里。命令行参数会覆盖文件里的同名项。
@@ -94,6 +107,8 @@ cp config.example.toml config.toml
 ```
 
 不填 `[[account]]` 时，仍然弹出 Chrome 登录，但会使用文件里的 `[settings]` 和 `[ai]`。填了学校和账号/Token 则按配置登录，支持多个账号。`config.toml` 已加入 `.gitignore`，不要提交。
+
+`[ai]` 默认对接 [DeepSeek 官方 API](https://api-docs.deepseek.com/)：`https://api.deepseek.com`，模型 `deepseek-v4-flash`（快）或 `deepseek-v4-pro`。旧名 `deepseek-chat` / `deepseek-reasoner` 已于 2026-07-24 下线，配置里若还写旧名会自动替换。考试搜题默认关闭思考模式，只要 JSON 答案。
 
 指定别的路径：
 
@@ -115,6 +130,8 @@ python main.py --config /path/to/config.toml
 | `--random-answer` | 开 | 题库未命中时随机作答；`--no-random-answer` 改为手动输入 |
 | `--video-speed` | `1` | 视频课按「时长 / 倍速」等待；`0` 只按 `--interval` |
 | `--debug` | 关 | 输出接口调试日志 |
+| `--ai` | 关 | 题库未命中时用 DeepSeek 搜题 |
+| `--ai-model` | `deepseek-v4-flash` | 也可 `deepseek-v4-pro` |
 
 示例：每门课大约等 60～80 秒，更接近正常看课时间。
 
@@ -147,7 +164,7 @@ python main.py -h
 ├── requirements.txt
 ├── LICENSE                 # 木兰宽松许可证第2版
 ├── config.example.toml     # 配置模板，复制为 config.toml 使用
-└── src/weiban/
+└── src/
     ├── cli.py              # 命令行参数与任务编排
     ├── session.py          # Chrome 登录、会话读写
     ├── client.py           # 学习 / 考试流程

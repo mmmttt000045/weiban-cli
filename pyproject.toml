@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "weiban-cli"
 version = "1.1.0"
-description = "新生安全教育 / 安全微伴 / 麦课命令行工具"
+description = "新生安全教育 / 安全微伴 / 麦课命令行工具（适配 2026）"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
@@ -27,10 +27,18 @@ dependencies = [
 ]
 
 [project.scripts]
-weiban = "weiban.cli:main"
+weiban = "cli:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.setuptools.package-data]
-weiban = ["data/answer.json", "data/captcha_model.onnx"]
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = [
+    "ai",
+    "api",
+    "captcha",
+    "cli",
+    "client",
+    "config",
+    "paths",
+    "session",
+    "status",
+]

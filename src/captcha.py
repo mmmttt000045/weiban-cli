@@ -582,7 +582,7 @@ class LoginCaptchaSolver:
             with cls._lock:
                 if not cls._initialized:
                     try:
-                        from .paths import CAPTCHA_MODEL
+                        from paths import CAPTCHA_MODEL
 
                         model_path = CAPTCHA_MODEL
 
