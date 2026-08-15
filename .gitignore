@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtualenvs
+.venv/
+.tmp-venv/
+venv/
+env/
+.env
+
+# Local runtime / secrets — do not commit
+.chrome-profile/
+.session.json
+运行日志.txt
+*.log
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Vendored WeBan local files
+vendor/WeBan/__pycache__/
+vendor/WeBan/.venv/
+vendor/WeBan/config.toml
+vendor/WeBan/config.json
+vendor/WeBan/logs/
