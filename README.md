@@ -44,8 +44,8 @@ Selenium 4 会通过 Selenium Manager 自动准备 ChromeDriver，一般不用�
 ## 安装
 
 ```bash
-git clone <your-repo-url>
-cd ScriptForSafetyEducation
+git clone https://github.com/mmmttt000045/weiban-cli.git
+cd weiban-cli
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
