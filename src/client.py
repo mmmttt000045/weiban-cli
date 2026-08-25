@@ -739,7 +739,7 @@ class WeBanClient:
                                     + d["pushFinishedNum"]
                                     + d["optionalFinishedNum"]
                                 )
-                            status = self._study_one_course(
+                            course_status = self._study_one_course(
                                 course,
                                 task,
                                 category_prefix,
@@ -747,7 +747,7 @@ class WeBanClient:
                                 answers_json,
                                 force_restudy,
                             )
-                            if status is False:
+                            if course_status is False:
                                 self.log.error(
                                     "检测到行为异常或账号锁定，已停止本账号后续学习"
                                 )
@@ -755,7 +755,7 @@ class WeBanClient:
                             progress_after = self.get_progress(
                                 task["userProjectId"], project_prefix, output=False
                             )
-                            if status == "done":
+                            if course_status == "done":
                                 if progress_after.get("code", -1) == "0":
                                     d = progress_after["data"]
                                     finished_after = (
